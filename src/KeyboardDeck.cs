@@ -158,8 +158,9 @@ internal sealed class KeyboardDeck
         if (composites.TryGetValue(plate,out ready)) return ready;
         Geometry visible = Faceplate;
         // Typing and gripping draw the active foreleg in a separate mesh after the keyboard.
-        if (pose != Pose.Left && pose != Pose.Mouse) visible = new CombinedGeometry(GeometryCombineMode.Exclude,visible,LeftRest);
-        if (pose != Pose.Right)
+        if (pose != Pose.Left && pose != Pose.Mouse && pose != Pose.TypingWithMouse)
+            visible = new CombinedGeometry(GeometryCombineMode.Exclude,visible,LeftRest);
+        if (pose != Pose.Right && pose != Pose.TypingWithMouse)
             visible = new CombinedGeometry(GeometryCombineMode.Exclude,visible,RightRest);
         DrawingVisual v = new DrawingVisual();
         using(DrawingContext dc=v.RenderOpen())

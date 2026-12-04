@@ -66,6 +66,19 @@ internal sealed class PawRig
         Model.Geometry = enabled ? mesh : null;
     }
 
+    // The two foreleg crops do not overlap. Reuse this cleaned patch when both paws move.
+    internal BitmapSource RemoveFrom(BitmapSource background)
+    {
+        var patch = new Int32Rect((int)crop.X, (int)crop.Y, (int)crop.Width, (int)crop.Height);
+        int stride = patch.Width * 4;
+        byte[] pixels = new byte[stride * patch.Height];
+        Plate.CopyPixels(patch, pixels, stride, 0);
+        var result = new WriteableBitmap(background);
+        result.WritePixels(patch, pixels, stride, 0);
+        result.Freeze();
+        return result;
+    }
+
     internal void SetStrike(double x, double y, double pressure)
     {
         keyX = Math.Max(126, Math.Min(406, x));
@@ -169,7 +182,7 @@ internal sealed class PawRig
             if (y < 372)
             {
                 // Continue the actual fur from the revealed belly. A monotonic sample avoids mirrored tufts.
-                donor = right ? 290 + (x - 290) * .37 : 263 + (x - 263) * .46;
+                donor = right ? 278 + (x - 278) * .25 : 263 + (x - 263) * .46;
             }
             else if (blocked)
             {

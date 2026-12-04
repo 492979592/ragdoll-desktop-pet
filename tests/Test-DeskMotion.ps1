@@ -1,7 +1,7 @@
 param([Parameter(Mandatory=$true)][string]$Program)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework
-[void][Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $Program).Path)
+$assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $Program).Path)
 
 function Read-Pixels($image, [Windows.Int32Rect]$region) {
     $stride = $region.Width * 4
@@ -13,7 +13,7 @@ function Read-Pixels($image, [Windows.Int32Rect]$region) {
 # This strip includes the front-left corner of the painted keyboard and a few
 # pixels of the gap beside it. At this height only the mouse casing can enter.
 $corner = [Windows.Int32Rect]::new(110,445,35,16)
-foreach ($pose in 'Idle','Mouse','Pet') {
+foreach ($pose in 'Idle','Mouse','Pet','TypingWithMouse') {
     $left = [RagdollPreview]::MouseFrame($pose,-100,0,512)
     $reference = [Convert]::ToBase64String((Read-Pixels $left $corner))
     foreach ($y in -100,0,100) {
@@ -44,3 +44,95 @@ if ($awake -lt 4 -or $asleep -gt 3 -or $asleep -ge $awake) {
     throw "Unexpected tail travel at 180px: awake=$awake, asleep=$asleep."
 }
 "PASS mouse clearance and tail travel at 180px (awake=$awake, asleep=$asleep)."
+
+# Drive the same input handlers and frame update used on the desktop. Leave the
+# window unopened so this test never moves the real pointer or registers for input.
+$members = [Reflection.BindingFlags]'Instance,Public,NonPublic'
+$art = [Activator]::CreateInstance($assembly.GetType('Artwork', $true), $true)
+$petType = $assembly.GetType('PetWindow', $true)
+$pet = [Activator]::CreateInstance($petType, $members, $null, [object[]]@($art), $null)
+function Read-Field($instance, [string]$name) {
+    return ,$instance.GetType().GetField($name, $members).GetValue($instance)
+}
+$rig = Read-Field $pet 'rig'
+$mouse = Read-Field $rig 'mouse'
+# The cat faces us. Its keyboard paw is the screen-right mesh in the renderer.
+$keyboardPaw = Read-Field (Read-Field $rig 'rightPaw') 'Model'
+$mouseSideKeyboardPaw = Read-Field (Read-Field $rig 'leftPaw') 'Model'
+function Is-Gripping {
+    return $mouse.GetType().GetProperty('IsGripping', $members).GetValue($mouse, $null)
+}
+function Key-Event([int]$key, [int]$scan, [int]$flags, [long]$ms) {
+    $petType.GetMethod('HandleKeyboardInput', $members).Invoke($pet, @($key, $scan, $flags, $ms))
+}
+function Move-Pointer([double]$dx, [long]$ms) {
+    $petType.GetMethod('RecordMouseTravel', $members).Invoke($pet, @($dx, [double]0, $ms))
+}
+function Draw-Frame([long]$ms) {
+    $petType.GetMethod('UpdatePet', $members).Invoke($pet, @($ms, [long]0, $false))
+}
+function Check-MixedFrame([string]$label) {
+    if (!(Is-Gripping) -or !$keyboardPaw.Geometry -or $mouseSideKeyboardPaw.Geometry) {
+        throw "$label should show the cat's right paw gripping the mouse and its left paw typing."
+    }
+}
+try {
+    (Read-Field $pet 'bubbleOption').IsChecked = $false
+    Key-Event 0x50 0x19 0 1000  # P normally uses the mouse-side paw.
+    Draw-Frame 1040
+    if ((Is-Gripping) -or !$mouseSideKeyboardPaw.Geometry) { throw 'Typing-only P used the wrong paw.' }
+    $initialX = Read-Field $mouse 'offsetX'
+    Move-Pointer -90 1072
+    Draw-Frame 1072
+    Check-MixedFrame 'Moving the mouse with P held'
+    if ([Math]::Abs((Read-Field $mouse 'offsetX') - $initialX) -lt .5) {
+        throw 'The held mouse did not slide while typing.'
+    }
+    $tip = $keyboardPaw.Geometry.Positions.Count - 6
+    $pX = $keyboardPaw.Geometry.Positions[$tip].X
+    Key-Event 0x50 0x19 1 1080
+    Key-Event 0x41 0x1e 0 1100
+    Move-Pointer -55 1136
+    Draw-Frame 1140
+    Check-MixedFrame 'Alternating across the keyboard while moving the mouse'
+    if ([Math]::Abs($keyboardPaw.Geometry.Positions[$tip].X - $pX) * 512 -lt 12) {
+        throw 'The typing paw did not reach toward different letters.'
+    }
+    Key-Event 0x41 0x1e 1 1150
+    foreach ($ms in 1200,1280,1360,1440) {
+        Move-Pointer 55 $ms
+        Draw-Frame $ms
+        if (!(Is-Gripping)) { throw "The mouse lost its paw between keystrokes at ${ms}ms." }
+    }
+    Key-Event 0x08 0x0e 0 1450
+    Draw-Frame 1475
+    Check-MixedFrame 'Pressing Backspace after the mouse was already moving'
+    $petType.GetMethod('RecordMouseButtons', $members).Invoke($pet, @(1, [long]1480))
+    Draw-Frame 1480
+    Check-MixedFrame 'Clicking with Backspace held'
+    Key-Event 0x08 0x0e 1 1500
+    $parkedX = Read-Field $mouse 'offsetX'
+    Key-Event 0x50 0x19 0 1520
+    Draw-Frame 1560
+    Draw-Frame 1900
+    Check-MixedFrame 'Holding a mouse button while typing P without pointer travel'
+    $petType.GetMethod('RecordMouseButtons', $members).Invoke($pet, @(2, [long]1910))
+    for ($ms = 1920; $ms -le 2752; $ms += 32) {
+        Draw-Frame $ms
+        if (!$keyboardPaw.Geometry -or $mouseSideKeyboardPaw.Geometry) {
+            throw "The cat switched typing paws midway through the same held key at ${ms}ms."
+        }
+        if ([Math]::Abs((Read-Field $mouse 'offsetX') - $parkedX) -gt .04) {
+            throw "The desk mouse moved without new pointer travel at ${ms}ms."
+        }
+    }
+    Key-Event 0x50 0x19 1 2780
+    Draw-Frame 3750
+    if (Is-Gripping) { throw 'The mouse grip persisted after both inputs stopped.' }
+    Key-Event 0x50 0x19 0 3800
+    Draw-Frame 3832
+    if ((Is-Gripping) -or !$mouseSideKeyboardPaw.Geometry) { throw 'Ordinary typing did not resume after releasing the mouse.' }
+    "PASS mixed input in both orders, alternating keys, clicks, held keys, and parked mouse."
+} finally {
+    $pet.Close()
+}

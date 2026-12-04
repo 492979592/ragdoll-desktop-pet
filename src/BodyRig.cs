@@ -26,6 +26,7 @@ internal sealed class BodyRig
     private double tailBend, tailTipBend;
     internal readonly Viewport3D View = new Viewport3D { ClipToBounds = true, IsHitTestVisible = false };
     internal Pose CurrentPose { get; private set; }
+    internal bool IsGripping { get { return mouse.IsGripping; } }
 
     internal BodyRig(Artwork artwork)
     {
@@ -33,7 +34,7 @@ internal sealed class BodyRig
         leftPaw = new PawRig(art, false);
         rightPaw = new PawRig(art, true);
         // PawRig side names use screen coordinates. The cat's own right paw is on the left.
-        mouse = new MouseRig(art, leftPaw.Plate);
+        mouse = new MouseRig(art, leftPaw.Plate, rightPaw.RemoveFrom(leftPaw.Plate));
         BitmapSource idle = art.Frames[Pose.Idle];
         Grid paint = new Grid { Width = idle.PixelWidth, Height = idle.PixelHeight, Background = Brushes.Transparent };
         RenderOptions.SetBitmapScalingMode(paint, BitmapScalingMode.HighQuality);
@@ -114,10 +115,11 @@ internal sealed class BodyRig
         CurrentPose = value;
         BitmapSource basePose = value == Pose.Left ? leftPaw.Plate : value == Pose.Right ? rightPaw.Plate : art.Frames[value];
         BitmapSource plate = mouse.Select(basePose, value);
-        body.Source = deck.Apply(plate, mouse.IsGripping ? Pose.Mouse : value);
+        Pose deckPose = value == Pose.Pet || value == Pose.Blink ? Pose.Mouse : value;
+        body.Source = deck.Apply(plate, deckPose);
         leftPaw.Show(value == Pose.Left);
-        rightPaw.Show(value == Pose.Right);
-        bool openEyes = value == Pose.Idle || value == Pose.Left || value == Pose.Right || value == Pose.Mouse;
+        rightPaw.Show(value == Pose.Right || value == Pose.TypingWithMouse);
+        bool openEyes = value == Pose.Idle || value == Pose.Left || value == Pose.Right || value == Pose.Mouse || value == Pose.TypingWithMouse;
         eyes.Visibility = openEyes ? Visibility.Visible : Visibility.Hidden;
         sleepMarks.Visibility = value == Pose.Sleep ? Visibility.Visible : Visibility.Hidden;
     }
@@ -131,6 +133,11 @@ internal sealed class BodyRig
     {
         if (CurrentPose == Pose.Left) leftPaw.SetStrike(keyX,keyY,pressure);
         if (CurrentPose == Pose.Right) rightPaw.SetStrike(keyX,keyY,pressure);
+        if (CurrentPose == Pose.TypingWithMouse)
+        {
+            // Reach across the board with the edge of the paw on the farthest keys.
+            rightPaw.SetStrike(Math.Max(185, keyX), keyY, pressure);
+        }
     }
 
     internal void SetMouseOffset(double dx, double dy)
@@ -285,7 +292,8 @@ public static class RagdollPreview
         rig.SetPose(state);
         rig.SetMouseOffset(mouseX,mouseY);
         if (keyY > 0) rig.SetStrike(keyX,keyY,pressure);
-        else if (state == Pose.Left || state == Pose.Right) rig.SetStrike(state == Pose.Left ? 185 : 360,403,1);
+        else if (state == Pose.Left || state == Pose.Right || state == Pose.TypingWithMouse)
+            rig.SetStrike(state == Pose.Left ? 185 : 360,403,1);
         rig.SetEyes(lookX * 10, lookY * 5.6);
         double sleepDepth = state == Pose.Sleep ? 1 : state == Pose.Drowsy ? .45 : 0;
         rig.Apply(lookX, lookY, rub, seconds, sleepDepth);

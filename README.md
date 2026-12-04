@@ -2,7 +2,7 @@
 
 一只坐在键盘前陪你打字的 Windows 桌宠。光标移到附近，它会抬眼看你。摸摸猫头，它会眯起眼，右爪还搭在画面左侧的小鼠标上。
 
-[下载 Windows x64 版（ZIP）](https://github.com/492979592/ragdoll-desktop-pet/releases/download/v1.9.3/Ragdoll-Desktop-Pet-1.9.3-Windows-x64.zip)
+[下载 Windows x64 版（ZIP）](https://github.com/492979592/ragdoll-desktop-pet/releases/download/v1.9.4/Ragdoll-Desktop-Pet-1.9.4-Windows-x64.zip)
 
 ![布偶猫跟随鼠标、被摸头、打字和睡觉的动作预览](docs/preview.gif)
 
@@ -17,6 +17,7 @@
 ## 和猫互动
 
 - 打字时，猫爪会落到对应的字母区域，按键名从键盘上飘起来。退格和删除由同一只爪完成。
+- 一边打字一边移动鼠标时，猫用左爪敲键，右爪握着画面左侧的小鼠标。手里的鼠标跟着你的移动，停下就留在原位。
 - 小鼠标在键盘左侧跟着你的动作滑动，滑到最右也和键盘留有空隙。光标靠近时，猫会转头看，停下后会继续看键盘或回到待机。点击鼠标也会飘出气泡。
 - 猫会轻轻摆尾，尾尖比尾根多晃一点。待机时它也会挠耳、摇头或抖毛。键鼠静止满一分钟后，它会睡着，尾巴的动作也随之放轻。
 

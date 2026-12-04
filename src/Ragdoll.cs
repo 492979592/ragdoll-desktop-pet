@@ -20,7 +20,7 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("布偶猫桌宠")]
 [assembly: AssemblyDescription("会陪你打字、会在摸头时眯眼的布偶猫")]
 [assembly: AssemblyProduct("布偶猫桌宠")]
-[assembly: AssemblyVersion("1.9.3.0")]
+[assembly: AssemblyVersion("1.9.4.0")]
 
 internal static class Program
 {
@@ -47,7 +47,7 @@ internal static class Program
     }
 }
 
-internal enum Pose { Idle, Left, Right, Mouse, Pet, Blink, Drowsy, Sleep }
+internal enum Pose { Idle, Left, Right, Mouse, Pet, Blink, Drowsy, Sleep, TypingWithMouse }
 
 internal sealed class Artwork
 {
@@ -63,6 +63,7 @@ internal sealed class Artwork
         {
             if (pose == Pose.Drowsy) Frames.Add(pose, Frames[Pose.Blink]);
             else if (pose == Pose.Sleep) Frames.Add(pose, Frames[Pose.Pet]);
+            else if (pose == Pose.TypingWithMouse) Frames.Add(pose, Frames[Pose.Idle]);
             else Frames.Add(pose, FurOutline.Apply(ReadImage(assembly, pose.ToString().ToLowerInvariant() + ".png"), pose));
         }
         LeftIris = ReadImage(assembly, "gaze-left.png");
@@ -110,7 +111,6 @@ internal sealed class PetWindow : Window
     private readonly MenuItem bubbleOption = new MenuItem { Header = "显示键盘气泡", IsCheckable = true, IsChecked = true };
     private readonly MenuItem mouseBubbleOption = new MenuItem { Header = "显示鼠标气泡", IsCheckable = true, IsChecked = true };
     private int mouseButtonsDown;
-    private long lastClickAt = -10000;
     private bool capsOn, capsHeld, leftShift, rightShift;
     private int bubbleGeneration;
     private Vector gaze;
@@ -126,7 +126,7 @@ internal sealed class PetWindow : Window
     private bool pointerNear;
     private long nearbyMotionAt = -10000;
     private Native.PixelPoint previousPointer;
-    private double padX, padY, motionGoalX, motionGoalY, drawnMouseX, drawnMouseY;
+    private double pendingMouseX, pendingMouseY, drawnMouseX, drawnMouseY;
     private long lastBodyAt = -1;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly DispatcherTimer timer = new DispatcherTimer();
@@ -142,7 +142,7 @@ internal sealed class PetWindow : Window
     private Pose keyPose = Pose.Right;
     private double strikeX = 320, strikeY = 407;
     private int strikeKey;
-    private bool strikeHeld, repeatingStrike;
+    private bool strikeHeld, repeatingStrike, typingWithMouse;
     private long strokeAt = -10000;
     private long nextRepeatBubbleAt;
     private long keyAt = -10000, mouseAt = -10000, headEnteredAt = -1, lastHeadAt = -1000, petStartedAt;
@@ -333,7 +333,6 @@ internal sealed class PetWindow : Window
             if ((flags & down) != 0 && (mouseButtonsDown & held) == 0)
             {
                 mouseButtonsDown |= held;
-                lastClickAt = now;
                 if (mouseBubbleOption.IsChecked && !menu.IsOpen) bubbles.EmitMouse(button, now);
             }
             if ((flags & (down << 1)) != 0) mouseButtonsDown &= ~held;
@@ -352,6 +351,7 @@ internal sealed class PetWindow : Window
         Point position;
         Pose paw;
         bool repeat = strikeHeld && physicalKey == strikeKey;
+        if (!repeat) typingWithMouse = false;
         if (!KeyPositions.TryLetter(key, out position, out paw))
         {
             position = KeyboardFeedback.Position(key, scan, flags);
@@ -463,26 +463,24 @@ internal sealed class PetWindow : Window
 
     private void RecordMouseTravel(double dx, double dy, long now)
     {
-        long gap = now - mouseAt;
-        if (gap > 200) { padX = drawnMouseX * .4; padY = drawnMouseY * .4; }
-        // Combine longer travel across the desk with a small, quick response to direction changes.
-        double interval = Math.Max(15, Math.Min(65, gap));
-        padX = Math.Max(-10, Math.Min(10, padX + dx * .014));
-        padY = Math.Max(-7, Math.Min(7, padY + dy * .014));
-        motionGoalX = MouseRig.LimitSlideX(padX + 9 * Math.Tanh(32 * dx / (interval * 14)));
-        motionGoalY = padY + 6 * Math.Tanh(32 * dy / (interval * 12));
+        pendingMouseX += dx;
+        pendingMouseY += dy;
         lastActivityAt = mouseAt = now;
     }
 
-    private void MoveDeskMouse(long now, double dt)
+    private void MoveDeskMouse(double dt)
     {
-        bool moving = now - mouseAt <= 130;
-        double follow = 1 - Math.Exp(-dt / (moving ? 38.0 : 92.0));
-        drawnMouseX += ((moving ? motionGoalX : 0) - drawnMouseX) * follow;
-        drawnMouseY += ((moving ? motionGoalY : 0) - drawnMouseY) * follow;
-        if (!moving && Math.Abs(drawnMouseX) + Math.Abs(drawnMouseY) < .04) drawnMouseX = drawnMouseY = 0;
-        rig.SetMouseOffset(drawnMouseX, drawnMouseY);
-        bubbles.SetMouseOrigin(drawnMouseX, drawnMouseY);
+        if (rig.IsGripping && (pendingMouseX != 0 || pendingMouseY != 0))
+        {
+            // Limit a single jump across monitors, while keeping the direction of travel.
+            double step = Math.Max(Math.Abs(pendingMouseX), Math.Abs(pendingMouseY));
+            double scale = Math.Min(.11, .36 * Math.Max(1, Math.Min(50, dt)) / step);
+            drawnMouseX = MouseRig.LimitSlideX(drawnMouseX + pendingMouseX * scale);
+            drawnMouseY = Math.Max(-13, Math.Min(13, drawnMouseY + pendingMouseY * scale));
+            rig.SetMouseOffset(drawnMouseX, drawnMouseY);
+            bubbles.SetMouseOrigin(drawnMouseX, drawnMouseY);
+        }
+        pendingMouseX = pendingMouseY = 0;
     }
 
     private void UpdatePet(long now, long idleFor, bool head)
@@ -490,10 +488,11 @@ internal sealed class PetWindow : Window
         bubbles.Advance(now);
         double dt = lastBodyAt < 0 ? 32 : now - lastBodyAt;
         lastBodyAt = now;
-        MoveDeskMouse(now, dt);
         bool drowsy = idleFor >= SleepAfter - DrowsyDuration && !dragging && !menu.IsOpen;
-        bool keyboardTookFocus = keyAt > mouseAt;
-        if (drowsy || dragging || menu.IsOpen || keyboardTookFocus)
+        bool striking = now - keyAt <= 155 || (strikeHeld && now - keyAt < 1500);
+        bool atKeyboard = striking || now - keyAt < 650;
+        bool resting = drowsy || dragging || menu.IsOpen;
+        if (resting || atKeyboard || keyAt > mouseAt)
         {
             head = false;
             petting = false;
@@ -523,20 +522,25 @@ internal sealed class PetWindow : Window
         }
         else if (!dragging && !menu.IsOpen)
         {
-            if (lastClickAt > keyAt && now - lastClickAt <= 165) desired = Pose.Mouse;
-            else if (now - keyAt <= 155 || (strikeHeld && now - keyAt < 1500)) desired = keyPose;
-            else if (now - keyAt >= 650 && (now - Math.Max(mouseAt, mouseButtonAt) <= 165 ||
-                (now - mouseAt < 540 && Math.Abs(drawnMouseX) + Math.Abs(drawnMouseY) > .35))) desired = Pose.Mouse;
+            bool usingMouse = mouseButtonsDown != 0 || now - Math.Max(mouseAt, mouseButtonAt) <= 240;
+            if (striking)
+            {
+                // Finish this stroke with the same typing paw, even if the pointer stops first.
+                typingWithMouse |= usingMouse;
+                desired = typingWithMouse ? Pose.TypingWithMouse : keyPose;
+            }
+            else if (usingMouse) desired = Pose.Mouse;
         }
         string previousIdle = idleMove;
         double actionProgress = UpdateIdleMove(now, idleFor, desired);
         bool changedPose = desired != pose;
         if (changedPose) { rig.SetPose(desired); pose = desired; }
+        MoveDeskMouse(dt);
         if (changedPose || idleMove != previousIdle) SetPoseTitle();
         rig.SetIdleMove(idleMove, actionProgress);
         rig.SetStrike(strikeX, strikeY, StrikePressure(now));
-        UpdateAttention(now, drowsy || dragging || menu.IsOpen);
-        bool typing = now - keyAt < 650 && !drowsy && !petting && !dragging && !menu.IsOpen;
+        UpdateAttention(now, resting, atKeyboard);
+        bool typing = atKeyboard && !resting && !petting;
         // When the paws are busy, most of a quick glance is in the eyes; the neck stays nearer the keys.
         double neckX = typing ? .57 * targetX : targetX;
         double neckY = typing ? .57 * targetY + .43 * .86 : targetY;
@@ -577,9 +581,8 @@ internal sealed class PetWindow : Window
         return idleMove == "None" ? 0 : (now - idleStarted) / (double)idleDuration;
     }
 
-    private void UpdateAttention(long now, bool resting)
+    private void UpdateAttention(long now, bool resting, bool typing)
     {
-        bool typing = now - keyAt < 650;
         bool watching = !resting && pointerNear && now - nearbyMotionAt < (typing ? 300 : 1000);
         targetX = targetY = 0;
         if (watching) { targetX = pointerX; targetY = pointerY; }
@@ -603,7 +606,7 @@ internal sealed class PetWindow : Window
 
     private static string PoseLabel(Pose value)
     {
-        string[] names = { "待机", "左爪打字", "右爪打字", "移动鼠标", "眯眼享受摸头", "半闭眼", "打瞌睡", "睡着了" };
+        string[] names = { "待机", "右爪打字", "左爪打字", "移动鼠标", "眯眼享受摸头", "半闭眼", "打瞌睡", "睡着了", "左爪打字，右爪用鼠标" };
         return "布偶猫桌宠 · " + names[(int)value];
     }
 

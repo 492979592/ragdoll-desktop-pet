@@ -27,7 +27,7 @@ internal sealed class MouseRig
     private double offsetX, offsetY;
     internal readonly GeometryModel3D Model = new GeometryModel3D();
 
-    internal MouseRig(Artwork art, BitmapSource rightForelegRemoved)
+    internal MouseRig(Artwork art, BitmapSource rightForelegRemoved, BitmapSource bothForelegsRemoved)
     {
         BitmapSource idle = art.Frames[Pose.Idle];
         byte[] loose = Pixels(idle);
@@ -74,6 +74,7 @@ internal sealed class MouseRig
         BitmapSource gripPlate=ClearMouse(rightForelegRemoved);
         byte[] basePixels=Pixels(gripPlate);
         gripPlates[Pose.Mouse]=gripPlate;
+        gripPlates[Pose.TypingWithMouse]=ClearMouse(bothForelegsRemoved);
         gripPlates[Pose.Blink]=WithPettingFace(basePixels,art.Frames[Pose.Blink]);
         gripPlates[Pose.Pet]=WithPettingFace(basePixels,art.Frames[Pose.Pet]);
         held=Material(gripBounds.Width,gripBounds.Height,gripSprite);

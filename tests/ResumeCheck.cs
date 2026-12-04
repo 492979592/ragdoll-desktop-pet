@@ -53,7 +53,8 @@ static class ResumeCheck
             throw new InvalidOperationException("Pet window is no longer present.");
         }
     }
-    static object Field(string name) { return Pet.GetType().GetField(name,Members).GetValue(Pet); }
+    static object Field(object target,string name) { return target.GetType().GetField(name,Members).GetValue(target); }
+    static object Field(string name) { return Field(Pet,name); }
     static object Invoke(string name,params object[] args) { return Pet.GetType().GetMethod(name,Members).Invoke(Pet,args); }
     static IntPtr Handle { get { return new WindowInteropHelper(Pet).Handle; } }
     static long Now { get { return ((Stopwatch)Field("clock")).ElapsedMilliseconds; } }
@@ -125,7 +126,9 @@ static class ResumeCheck
         Invoke("HandleKeyboardInput",(int)'P',0x19,1,Now);
         Invoke("RecordMouseButtons",1,Now+1);
         Invoke("UpdatePet",Now+1,0L,false);
-        Check(Field("pose").ToString()=="Mouse",label+": first click after wake did not grip the mouse.");
+        var mouse=Field(Field("rig"),"mouse");
+        Check((bool)mouse.GetType().GetProperty("IsGripping",Members).GetValue(mouse,null),
+              label+": first click after wake did not grip the mouse.");
         Invoke("RecordMouseButtons",2,Now+2);
         Console.WriteLine("PASS "+label);
     }
