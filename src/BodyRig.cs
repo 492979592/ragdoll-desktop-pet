@@ -13,17 +13,19 @@ internal sealed class BodyRig
     private readonly IdleMoves idleMoves;
     private readonly Image body = new Image { Stretch = Stretch.Fill };
     private readonly Grid eyes = new Grid { IsHitTestVisible = false };
+    private readonly BlinkLids lids;
     private readonly Image sleepMarks = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
     private readonly TranslateTransform pupils = new TranslateTransform();
     private readonly MeshGeometry3D surface = new MeshGeometry3D();
     private readonly PawRig leftPaw, rightPaw;
     private readonly MouseRig mouse;
+    private readonly TailArt tailArt;
+    private readonly TailRig tail;
     private readonly KeyboardDeck deck = new KeyboardDeck();
     private readonly Point[] neutral = new Point[(Columns + 1) * (Rows + 1)];
     private readonly Point[] projected = new Point[(Columns + 1) * (Rows + 1)];
     private readonly Point3D[] vertices = new Point3D[(Columns + 1) * (Rows + 1)];
     private double shoulderX, shoulderY, slide, lift, cosineDelta, sine, sleepDepth;
-    private double tailBend, tailTipBend;
     internal readonly Viewport3D View = new Viewport3D { ClipToBounds = true, IsHitTestVisible = false };
     internal Pose CurrentPose { get; private set; }
     internal bool IsGripping { get { return mouse.IsGripping; } }
@@ -36,15 +38,19 @@ internal sealed class BodyRig
         // PawRig side names use screen coordinates. The cat's own right paw is on the left.
         mouse = new MouseRig(art, leftPaw.Plate, rightPaw.RemoveFrom(leftPaw.Plate));
         BitmapSource idle = art.Frames[Pose.Idle];
+        tailArt = new TailArt(idle);
+        tail = new TailRig(tailArt.Sprite);
         Grid paint = new Grid { Width = idle.PixelWidth, Height = idle.PixelHeight, Background = Brushes.Transparent };
         RenderOptions.SetBitmapScalingMode(paint, BitmapScalingMode.HighQuality);
         paint.Children.Add(body);
         eyes.Children.Add(Eye(art.LeftIris, art.LeftAperture));
         eyes.Children.Add(Eye(art.RightIris, art.RightAperture));
+        lids = new BlinkLids(art);
+        eyes.Children.Add(lids);
         paint.Children.Add(eyes);
         sleepMarks.Source = DrawSleepMarks();
         paint.Children.Add(sleepMarks);
-        idleMoves = new IdleMoves(paint, idle);
+        idleMoves = new IdleMoves();
         SetPose(Pose.Idle);
         paint.Measure(new Size(paint.Width, paint.Height));
         paint.Arrange(new Rect(0, 0, paint.Width, paint.Height));
@@ -72,6 +78,7 @@ internal sealed class BodyRig
         GeometryModel3D model = new GeometryModel3D(surface, new DiffuseMaterial(texture));
         Model3DGroup scene = new Model3DGroup();
         scene.Children.Add(new AmbientLight(Colors.White));
+        scene.Children.Add(tail.Model);
         scene.Children.Add(model);
         scene.Children.Add(mouse.Model);
         scene.Children.Add(leftPaw.Model);
@@ -116,7 +123,7 @@ internal sealed class BodyRig
         BitmapSource basePose = value == Pose.Left ? leftPaw.Plate : value == Pose.Right ? rightPaw.Plate : art.Frames[value];
         BitmapSource plate = mouse.Select(basePose, value);
         Pose deckPose = value == Pose.Pet || value == Pose.Blink ? Pose.Mouse : value;
-        body.Source = deck.Apply(plate, deckPose);
+        body.Source = deck.Apply(tailArt.RemoveFrom(plate), deckPose);
         leftPaw.Show(value == Pose.Left);
         rightPaw.Show(value == Pose.Right || value == Pose.TypingWithMouse);
         bool openEyes = value == Pose.Idle || value == Pose.Left || value == Pose.Right || value == Pose.Mouse || value == Pose.TypingWithMouse;
@@ -153,15 +160,15 @@ internal sealed class BodyRig
         if (Math.Abs(pupils.Y - offsetY) > .045) pupils.Y = offsetY;
     }
 
+    internal void SetBlink(double closure)
+    {
+        lids.SetClosure(closure);
+    }
+
     internal void Apply(double lookX, double lookY, double pet, double seconds, double sleepDepth = 0)
     {
         double breath = Math.Sin(seconds * 1.8);
-        // The tip trails the middle of the plume. Crossfade to a slower, smaller
-        // sleeping motion so falling asleep never jumps to another point in the swing.
-        double phase = seconds * 1.43 + .37 * Math.Sin(seconds * .54);
-        double amplitude = (1 - sleepDepth) * (.86 + .14 * Math.Sin(seconds * .71));
-        tailBend = amplitude * Math.Sin(phase) + sleepDepth * .14 * Math.Sin(seconds * .84);
-        tailTipBend = amplitude * Math.Sin(phase - .72) + sleepDepth * .14 * Math.Sin(seconds * .84 - .72);
+        tail.Apply(seconds, sleepDepth);
         double peek = Math.Sin(seconds * .80) * Math.Sin(seconds * .41);
         double nuzzle = pet * Math.Sin(seconds * 3.0);
         double turn = lookX * .082 + .006 * peek + .014 * nuzzle;
@@ -184,7 +191,7 @@ internal sealed class BodyRig
         sine = Math.Sin(turn);
         for (int i = 0; i < neutral.Length; i++)
         {
-            Point d = Deform(neutral[i]) + TailOffset(neutral[i]);
+            Point d = Deform(neutral[i]);
             projected[i] = d;
             vertices[i] = new Point3D(d.X - .5, (.5 - d.Y) / art.Aspect, 0);
         }
@@ -202,29 +209,11 @@ internal sealed class BodyRig
         return t * t * (3 - 2 * t);
     }
 
-    private Vector TailOffset(Point p)
-    {
-        // The plume curls from the left flank toward the lower-left corner. Pin
-        // the nearest mesh column left of the keyboard before its top edge.
-        double innerEdge = .30 - .10 * Ramp(.61, .70, p.Y);
-        if (p.X >= innerEdge || p.Y <= .49 || p.Y >= .97) return new Vector();
-        // Tuck the outer plume slightly back from the mouse. Pin the column beside the keyboard.
-        double curl = Ramp(.53, .87, p.Y) * (1 - Ramp(.13, .20, p.X));
-        Vector tuck = new Vector(-.035 * Ramp(0, .10, p.X) * curl, -.062 * curl);
-        double mask = Ramp(.49, .58, p.Y) * (1 - Ramp(.88, .97, p.Y)) * (1 - Ramp(.085, innerEdge, p.X));
-        double reach = Ramp(0, .38, (.27 - p.X) * .71 + (p.Y - .53) * .76);
-        double bend = mask * reach * (tailBend + reach * (tailTipBend - tailBend));
-        // Bend about the flank. Near the transparent left margin most travel
-        // is vertical, keeping the outer hairs inside the window.
-        return tuck + new Vector((p.Y - .57) * .15 * Ramp(0, .14, p.X) * bend,
-                          (.275 - p.X) * .16 * bend);
-    }
-
     private Point Deform(Point p)
     {
         double u = p.X, v = p.Y;
         if (v >= .64) return p;
-        // This torso deformation also drives the arm meshes. Tail motion is applied only to the body texture.
+        // This torso deformation also drives the arm meshes.
         double tip = 1 - Ramp(.255, .60, v);
         double shoulder = 1 - Ramp(.35, .635, v);
         double outline = Ramp(.035, .22, u) * (1 - Ramp(.865, .985, u));

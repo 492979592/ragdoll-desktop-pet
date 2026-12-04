@@ -35,26 +35,32 @@ foreach ($pose in 'Idle','Mouse','Pet','TypingWithMouse') {
     }
 }
 
-# At the small desktop size, follow the top edge of the outside tail hairs.
-function Measure-TailTravel([string]$pose) {
-    $column = [Windows.Int32Rect]::new(7,92,1,56)
-    $edges = foreach ($i in 0..12) {
-        $frame = [RagdollPreview]::Frame($pose,0,0,0,$i * .53,180)
-        $pixels = Read-Pixels $frame $column
-        $row = 0
-        while ($row -lt $column.Height -and $pixels[$row*4+3] -lt 160) { $row++ }
-        if ($row -eq $column.Height) { throw "Tail outside the sample column in $pose." }
-        $row
+# At the smallest desktop size, the same tail should appear beyond each flank and leave the other side clear.
+function Opaque-Count($image, $region) {
+    $pixels = Read-Pixels $image $region
+    $count = 0
+    for ($i = 3; $i -lt $pixels.Length; $i += 4) {
+        if ($pixels[$i] -ge 128) { $count++ }
     }
-    $range = $edges | Measure-Object -Minimum -Maximum
-    return $range.Maximum - $range.Minimum
+    return $count
 }
-$awake = Measure-TailTravel 'Idle'
-$asleep = Measure-TailTravel 'Sleep'
-if ($awake -lt 4 -or $asleep -gt 3 -or $asleep -ge $awake) {
-    throw "Unexpected tail travel at 180px: awake=$awake, asleep=$asleep."
+$leftFlank = [Windows.Int32Rect]::new(2,102,20,29)
+$rightFlank = [Windows.Int32Rect]::new(158,102,20,29)
+foreach ($pose in 'Idle','Sleep') {
+    $seenLeft = $seenRight = $false
+    $balance = foreach ($i in 0..24) {
+        $frame = [RagdollPreview]::Frame($pose,0,0,0,$i * .25,180)
+        $leftFur = Opaque-Count $frame $leftFlank
+        $rightFur = Opaque-Count $frame $rightFlank
+        if ($leftFur -gt 100 -and $rightFur -lt 20) { $seenLeft = $true }
+        if ($rightFur -gt 100 -and $leftFur -lt 20) { $seenRight = $true }
+        $leftFur - $rightFur
+    }
+    if ($pose -eq 'Idle' -and !($seenLeft -and $seenRight)) { throw 'Tail did not clear both flanks in a full swing.' }
+    $range = $balance | Measure-Object -Minimum -Maximum
+    if ($pose -eq 'Sleep' -and $range.Maximum - $range.Minimum -gt 70) { throw 'Sleeping tail still sweeps across the body.' }
 }
-"PASS mouse clearance and tail travel at 180px (awake=$awake, asleep=$asleep)."
+"PASS mouse clearance, two-sided tail swing and quiet sleeping tail at 180px."
 
 # Drive the same input handlers and frame update used on the desktop. Leave the
 # window unopened so this test never moves the real pointer or registers for input.
@@ -181,23 +187,10 @@ function Measure-Width($bitmap, $x, $y, $dx, $dy) {
 }
 $keyImage = Paw-Snapshot (Read-Field (Read-Field $frameRig 'rightPaw') 'Model')
 $mouseImage = Paw-Snapshot (Read-Field (Read-Field $frameRig 'mouse') 'Model')
-$frameRig.GetType().GetMethod('SetIdleMove',$members).Invoke($frameRig,@('Scratch', 0.49))
-$frameRig.GetType().GetMethod('Apply',$members).Invoke($frameRig,@([double]0,[double]0,[double]0,[double]1,[double]0))
-$hindPaw = Read-Field (Read-Field $frameRig 'idleMoves') 'paw'
-$paint = $hindPaw.Parent
-$paint.Measure([Windows.Size]::new(512,512))
-$paint.Arrange([Windows.Rect]::new(0,0,512,512))
-$paint.UpdateLayout()
-$null = Snapshot $view
-$hindImage = Snapshot $hindPaw
 # The mouse foreleg runs diagonally. Measure across the palm, perpendicular to its reach.
 $keyWidth = Measure-Width $keyImage 360 391 1 0
 $gripWidth = Measure-Width $mouseImage 93 372 .56 .83
-$hindWidth = Measure-Width $hindImage 406 148 1 0
-$ankleWidth = Measure-Width $hindImage 411 179 1 0
-if ($keyWidth -le 0 -or $gripWidth -lt .8*$keyWidth -or $gripWidth -gt 1.18*$keyWidth -or
-    $hindWidth -lt .8*$keyWidth -or $hindWidth -gt 1.18*$keyWidth -or
-    $ankleWidth -lt .6*$keyWidth -or $ankleWidth -gt $hindWidth) {
-    throw "Disproportionate paws at 512px: keyboard=$keyWidth, mouse=$gripWidth, scratch=$hindWidth, ankle=$ankleWidth."
+if ($keyWidth -le 0 -or $gripWidth -lt .8*$keyWidth -or $gripWidth -gt 1.18*$keyWidth) {
+    throw "Disproportionate front paws at 512px: keyboard=$keyWidth, mouse=$gripWidth."
 }
-"PASS rendered paw widths: keyboard=$keyWidth, mouse=$gripWidth, scratch=$hindWidth, ankle=$ankleWidth."
+"PASS rendered front paw widths: keyboard=$keyWidth, mouse=$gripWidth."

@@ -20,7 +20,7 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("布偶猫桌宠")]
 [assembly: AssemblyDescription("会陪你打字、会在摸头时眯眼的布偶猫")]
 [assembly: AssemblyProduct("布偶猫桌宠")]
-[assembly: AssemblyVersion("1.9.6.0")]
+[assembly: AssemblyVersion("1.10.0.0")]
 
 internal static class Program
 {
@@ -116,10 +116,26 @@ internal sealed class PetWindow : Window
     private Vector gaze;
     private double pointerX, pointerY, targetX, targetY, headX, headY, rub, sleepDepth;
     private const long SleepAfter = 60000, DrowsyDuration = 1600;
-    private static readonly string[] IdleActions = { "Scratch", "HeadShake", "BodyShake" };
+    private sealed class IdleGesture
+    {
+        internal readonly string Name, Label;
+        internal readonly int Duration;
+        internal IdleGesture(string name, string label, int duration)
+        {
+            Name = name; Label = label; Duration = duration;
+        }
+    }
+    private static readonly IdleGesture[] IdleActions = {
+        new IdleGesture("EarFlick", "抖抖耳朵", 760),
+        new IdleGesture("HeadTilt", "歪头听一听", 1900),
+        new IdleGesture("HeadShake", "摇头", 850),
+        new IdleGesture("Stretch", "伸懒腰", 2250),
+        new IdleGesture("BodyShake", "抖毛", 1050)
+    };
     private readonly Random idleRandom = new Random();
-    private string idleMove = "None";
-    private int nextIdleAction, idleDuration;
+    private IdleGesture idleGesture;
+    private int nextIdleAction;
+    private long nextBlinkAt = -1;
     private long nextIdleAfter, idleStarted, previousIdleFor;
     private long lastActivityAt, mouseButtonAt = -10000;
     private bool havePointer;
@@ -157,7 +173,7 @@ internal sealed class PetWindow : Window
         this.artwork = artwork;
         rig = new BodyRig(artwork);
         nextIdleAction = idleRandom.Next(IdleActions.Length);
-        nextIdleAfter = idleRandom.Next(8000, 12001);
+        nextIdleAfter = idleRandom.Next(5500, 9001);
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -531,13 +547,14 @@ internal sealed class PetWindow : Window
             }
             else if (usingMouse) desired = Pose.Mouse;
         }
-        string previousIdle = idleMove;
+        IdleGesture previousIdle = idleGesture;
         double actionProgress = UpdateIdleMove(now, idleFor, desired);
         bool changedPose = desired != pose;
         if (changedPose) { rig.SetPose(desired); pose = desired; }
         MoveDeskMouse(dt);
-        if (changedPose || idleMove != previousIdle) SetPoseTitle();
-        rig.SetIdleMove(idleMove, actionProgress);
+        if (changedPose || idleGesture != previousIdle) SetPoseTitle();
+        rig.SetIdleMove(idleGesture == null ? "None" : idleGesture.Name, actionProgress);
+        UpdateBlink(now, !drowsy && !petting);
         rig.SetStrike(strikeX, strikeY, StrikePressure(now));
         UpdateAttention(now, resting, atKeyboard);
         bool typing = atKeyboard && !resting && !petting;
@@ -557,28 +574,44 @@ internal sealed class PetWindow : Window
     {
         if (idleFor < previousIdleFor)
         {
-            idleMove = "None";
-            nextIdleAfter = idleRandom.Next(8000, 12001);
+            idleGesture = null;
+            nextIdleAfter = idleRandom.Next(5500, 9001);
         }
         previousIdleFor = idleFor;
         if (desired != Pose.Idle || dragging || menu.IsOpen || idleFor < 2500)
         {
-            idleMove = "None";
+            idleGesture = null;
             return 0;
         }
-        if (idleMove != "None" && now - idleStarted >= idleDuration)
+        if (idleGesture != null && now - idleStarted >= idleGesture.Duration)
         {
-            idleMove = "None";
-            nextIdleAfter = idleFor + idleRandom.Next(9500, 14501);
+            idleGesture = null;
+            nextIdleAfter = idleFor + idleRandom.Next(6500, 9501);
         }
-        if (idleMove == "None" && idleFor >= nextIdleAfter && idleFor < SleepAfter - DrowsyDuration - 2200)
+        IdleGesture next = IdleActions[nextIdleAction];
+        if (idleGesture == null && idleFor >= nextIdleAfter && idleFor + next.Duration < SleepAfter - DrowsyDuration)
         {
-            idleMove = IdleActions[nextIdleAction];
+            idleGesture = next;
             nextIdleAction = (nextIdleAction + 1) % IdleActions.Length;
-            idleDuration = idleMove == "Scratch" ? 1850 : (idleMove == "HeadShake" ? 850 : 1050);
             idleStarted = now;
         }
-        return idleMove == "None" ? 0 : (now - idleStarted) / (double)idleDuration;
+        return idleGesture == null ? 0 : (now - idleStarted) / (double)idleGesture.Duration;
+    }
+
+    private void UpdateBlink(long now, bool awake)
+    {
+        if (!awake)
+        {
+            nextBlinkAt = -1;
+            rig.SetBlink(0);
+            return;
+        }
+        if (nextBlinkAt < 0 || now - nextBlinkAt >= 260)
+            nextBlinkAt = now + idleRandom.Next(2800, 6201);
+        long age = now - nextBlinkAt;
+        // Close quickly, hold briefly, then lift the lids more slowly.
+        double closure = age < 0 ? 0 : Math.Min(1, Math.Min(age / 70.0, (260 - age) / 142.0));
+        rig.SetBlink(closure * closure * (3 - 2 * closure));
     }
 
     private void UpdateAttention(long now, bool resting, bool typing)
@@ -612,10 +645,7 @@ internal sealed class PetWindow : Window
 
     private void SetPoseTitle()
     {
-        if (idleMove == "Scratch") Title = "布偶猫桌宠 · 挠挠耳朵";
-        else if (idleMove == "HeadShake") Title = "布偶猫桌宠 · 摇头";
-        else if (idleMove == "BodyShake") Title = "布偶猫桌宠 · 抖毛";
-        else Title = PoseLabel(pose);
+        Title = idleGesture == null ? PoseLabel(pose) : "布偶猫桌宠 · " + idleGesture.Label;
         AutomationProperties.SetName(this, Title);
     }
 

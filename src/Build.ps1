@@ -17,7 +17,7 @@ try {
     $head = Join-Path $scratch 'head.txt'
     $headValues = @($HeadX, $HeadY, $HeadRadiusX, $HeadRadiusY) | ForEach-Object { $_.ToString('R', [cultureinfo]::InvariantCulture) }
     [IO.File]::WriteAllText($head, ($headValues -join ','), [Text.Encoding]::ASCII)
-    $frameArgs = foreach ($name in 'idle','left','right','mouse','pet','blink','gaze-left','gaze-right','aperture-left','aperture-right','idle-scratch-paw') {
+    $frameArgs = foreach ($name in 'idle','left','right','mouse','pet','blink','gaze-left','gaze-right','aperture-left','aperture-right') {
         $framePath = Join-Path $assetFolder "$name.png"
         if (-not [IO.File]::Exists($framePath)) { throw "Missing image: $framePath" }
         "/resource:$framePath,$name.png"
@@ -55,7 +55,7 @@ try {
         "/win32manifest:$PSScriptRoot\app.manifest", "/win32icon:$iconPath", "/resource:$head,head.txt",
         "/r:$wpf\WindowsBase.dll", "/r:$wpf\PresentationCore.dll", "/r:$wpf\PresentationFramework.dll",
         "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\UIAutomationClient.dll", "/r:$framework\System.Xaml.dll")
-    $sources = 'Ragdoll.cs','BodyRig.cs','PawRig.cs','MouseRig.cs','IdleMoves.cs','FurOutline.cs','KeyboardDeck.cs','KeyPositions.cs','KeyboardFeedback.cs','LetterBubbles.cs','BubbleFocus.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $sources = 'Ragdoll.cs','BodyRig.cs','PawRig.cs','MouseRig.cs','IdleMoves.cs','BlinkLids.cs','TailArt.cs','TailRig.cs','FurOutline.cs','KeyboardDeck.cs','KeyPositions.cs','KeyboardFeedback.cs','LetterBubbles.cs','BubbleFocus.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }
     & $compiler @params @frameArgs @sources
     if ($LASTEXITCODE -ne 0) { throw "C# compiler exited with code $LASTEXITCODE" }
     $test = Start-Process -FilePath $buildTarget -ArgumentList '--check-assets' -WindowStyle Hidden -PassThru -Wait
