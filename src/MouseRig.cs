@@ -76,7 +76,7 @@ internal sealed class MouseRig
         gripPlates[Pose.TypingWithMouse]=ClearMouse(bothForelegsRemoved);
         gripPlates[Pose.Blink]=WithPettingFace(basePixels,art.Frames[Pose.Blink]);
         gripPlates[Pose.Pet]=WithPettingFace(basePixels,art.Frames[Pose.Pet]);
-        held=Material(gripBounds.Width,gripBounds.Height,gripSprite);
+        held=GripMaterial(gripSprite);
         PointCollection uv=new PointCollection(grid.Length);
         Int32Collection triangles=new Int32Collection(Cols*Rows*6);
         for (int row=0;row<=Rows;row++)
@@ -128,6 +128,59 @@ internal sealed class MouseRig
         brush.Freeze();DiffuseMaterial result=new DiffuseMaterial(brush);result.Freeze();return result;
     }
 
+    private DiffuseMaterial GripMaterial(byte[] pixels)
+    {
+        Rect bounds = new Rect(gripBounds.X, gripBounds.Y, gripBounds.Width, gripBounds.Height);
+        BitmapSource grip = Bitmap(gripBounds.Width, gripBounds.Height, pixels);
+        // Follow the contact line below the toes, leaving the wheel and casing on the base drawing.
+        Geometry fur = Geometry.Parse("M 305,280 H 499 V 387 H 477 C 478,395 476,401 470,405 " +
+            "C 466,411 461,411 458,411 C 452,416 444,414 439,411 " +
+            "C 431,414 423,411 417,405 C 412,402 407,400 405,398 H 305 Z");
+        var visual = new DrawingVisual();
+        using (DrawingContext dc = visual.RenderOpen())
+        {
+            dc.PushTransform(new TranslateTransform(-bounds.X, -bounds.Y));
+            dc.PushClip(fur);
+            dc.DrawImage(grip, bounds);
+            dc.Pop(); dc.Pop();
+        }
+        int width = gripBounds.Width, height = gripBounds.Height;
+        var limb = new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        limb.Render(visual);
+        byte[] paw = new byte[pixels.Length], result = (byte[])pixels.Clone();
+        limb.CopyPixels(paw,width*4,0);
+        // Work in axes along and across the foreleg. Keep its shoulder fixed and widen the wrist
+        // continuously into the palm, so there is only one outline throughout the bend.
+        const double alongX = .7880107536, alongY = .6156614753;
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            double ax = bounds.X + x, ay = bounds.Y + y;
+            double amount = Smooth(((ax-354)*alongX + (ay-325)*alongY - 6) / 70);
+            if (amount <= 0) continue;
+            double px = ax - 444 - 5*amount, py = ay - 388 + 3*amount;
+            double along = (px*alongX + py*alongY) / (1 + .08*amount);
+            double across = (-px*alongY + py*alongX) / (1 + .58*amount);
+            double sx = 444 + along*alongX - across*alongY - bounds.X;
+            double sy = 388 + along*alongY + across*alongX - bounds.Y;
+            // The paw lies flat on the button; keep the row of toes level as the wrist turns.
+            double palm = Smooth(((ax-354)*alongX + (ay-325)*alongY - 60) / 29);
+            sx += palm * (444 + px/1.31 - bounds.X - sx);
+            sy += palm * (388 + py/1.26 - bounds.Y - sy);
+            if (sx < 0 || sy < 0 || sx >= width-1 || sy >= height-1) continue;
+            int ix = (int)sx, iy = (int)sy, j = 4*(iy*width + ix), dest = 4*(y*width + x);
+            double fx = sx-ix, fy = sy-iy, background = 0;
+            for (int c=3; c>=0; c--)
+            {
+                double top = paw[j+c]*(1-fx) + paw[j+4+c]*fx;
+                double bottom = paw[j+width*4+c]*(1-fx) + paw[j+width*4+4+c]*fx;
+                double value = top*(1-fy) + bottom*fy;
+                if (c==3) background=1-value/255;
+                result[dest+c]=(byte)Math.Round(value+background*pixels[dest+c]);
+            }
+        }
+        return Material(width,height,result);
+    }
     private static bool InMouseArea(int x,int y)
     {
         // The original loose mouse is separated from the keyboard and fur by a transparent gap.

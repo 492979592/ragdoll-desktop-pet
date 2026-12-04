@@ -111,10 +111,12 @@ internal sealed class PawRig
             double across = p.X - (right ? 346 - .19 * (p.Y - 305) : 211 + .15 * (p.Y - 305));
             dx += elbow * (armCos - 1) * across;
             dy += elbow * armSin * across;
-            // Lead with the wrist on the upstroke; compress and broaden the paw a little at contact.
+            // Taper the foreleg towards the toes. Pressing a key compresses the pad slightly.
+            double taper = across * (-.075 * w + .012 * palm * force);
+            dx += cs * taper;
+            dy += sn * taper;
             dy -= 3.4 * (1 - force) * 4 * wrist * (1 - wrist);
-            dx += palm * px * .045 * force;
-            dy -= palm * py * .053 * force;
+            dy -= palm * py * .035 * force;
             Point basePos = bodyDeform(new Point(p.X / Side, p.Y / Side));
             verts[i] = new Point3D(basePos.X - .5 + dx / Side, .5 - basePos.Y - dy / Side, .001);
         }

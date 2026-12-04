@@ -20,7 +20,7 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("布偶猫桌宠")]
 [assembly: AssemblyDescription("会陪你打字、会在摸头时眯眼的布偶猫")]
 [assembly: AssemblyProduct("布偶猫桌宠")]
-[assembly: AssemblyVersion("1.9.5.0")]
+[assembly: AssemblyVersion("1.9.6.0")]
 
 internal static class Program
 {

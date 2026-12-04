@@ -87,11 +87,36 @@ internal sealed class IdleMoves
         private static readonly Point Hip = new Point(430, 318);
         private static readonly Brush FurBlend = MakeFurBlend();
         private readonly BitmapSource art;
+        private readonly Rect drawBounds;
         private double reach, tap;
 
         internal HindPaw(BitmapSource source)
         {
-            art = source;
+            // Shape the foot once. The toe pad is wider and rounder than the ankle,
+            // while the original folded knee and its join to the flank stay in place.
+            int w = source.PixelWidth, h = source.PixelHeight, pad = (int)Math.Ceiling(.25 * w);
+            var visual = new DrawingVisual();
+            RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+            using (DrawingContext dc = visual.RenderOpen())
+            {
+                for (int y = 0; y < h; y++)
+                {
+                    double t = (y + .5) / h;
+                    double sourceY = y - .26 * Math.Min(y, .19 * h) * (1 - Smooth(.18, .53, t));
+                    double v = sourceY / h;
+                    double width = 1 + .68 * (1 - Smooth(.33, .60, v));
+                    double axis = w * (.16 + .61 * Smooth(0, .59, v));
+                    dc.PushClip(new RectangleGeometry(new Rect(0, y, w + pad * 2, 1)));
+                    dc.DrawImage(source, new Rect(pad + axis * (1 - width), y - sourceY, w * width, h));
+                    dc.Pop();
+                }
+            }
+            var sprite = new RenderTargetBitmap(w + 2 * pad, h, 96, 96, PixelFormats.Pbgra32);
+            sprite.Render(visual);
+            sprite.Freeze();
+            art = sprite;
+            double margin = pad * Bounds.Width / w;
+            drawBounds = new Rect(Bounds.X - margin, Bounds.Y, Bounds.Width + 2 * margin, Bounds.Height);
             IsHitTestVisible = false;
             Visibility = Visibility.Hidden;
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
@@ -122,9 +147,9 @@ internal sealed class IdleMoves
             dc.PushOpacity(Smooth(.04, .55, reach));
             double twist = (1 - reach) * 45 + (6.2 - 8.7 * tap) * reach;
             dc.PushTransform(new RotateTransform(twist, Hip.X, Hip.Y));
-            dc.PushTransform(new ScaleTransform(.54 + .46 * reach, .21 + (.75 + .04 * tap) * reach, Hip.X, Hip.Y));
+            dc.PushTransform(new ScaleTransform(.93 + .07 * reach, .29 + (.67 + .04 * tap) * reach, Hip.X, Hip.Y));
             dc.PushOpacityMask(FurBlend);
-            dc.DrawImage(art, Bounds);
+            dc.DrawImage(art, drawBounds);
             dc.Pop(); dc.Pop(); dc.Pop(); dc.Pop(); dc.Pop();
         }
     }

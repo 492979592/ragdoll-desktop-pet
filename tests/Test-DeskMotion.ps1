@@ -147,3 +147,57 @@ try {
 } finally {
     $pet.Close()
 }
+
+# Sample the visible silhouettes on the 512px artwork. Isolate each limb so
+# that the fur on the chest or the keyboard beneath it cannot add to its width.
+$null = [RagdollPreview]::StrikeFrame('TypingWithMouse',360,407,1,512)
+$frameRig = [RagdollPreview].GetField('rig','Static,NonPublic').GetValue($null)
+$view = Read-Field $frameRig 'View'
+function Snapshot($element) {
+    $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new(512,512,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($element)
+    return $bitmap
+}
+function Paw-Snapshot($selected) {
+    $hidden = @{}
+    foreach ($model in $view.Children[0].Content.Children) {
+        if ($model -is [Windows.Media.Media3D.GeometryModel3D] -and $model -ne $selected -and $model.Geometry) {
+            $hidden[$model] = $model.Geometry
+            $model.Geometry = $null
+        }
+    }
+    try { return Snapshot $view }
+    finally { foreach ($model in $hidden.Keys) { $model.Geometry = $hidden[$model] } }
+}
+function Measure-Width($bitmap, $x, $y, $dx, $dy) {
+    $pixels = Read-Pixels $bitmap ([Windows.Int32Rect]::new(0,0,512,512))
+    $count = 0
+    foreach ($step in -68..68) {
+        $col = [int][Math]::Round($x + $step * $dx)
+        $row = [int][Math]::Round($y + $step * $dy)
+        if ($pixels[($row * 512 + $col) * 4 + 3] -ge 128) { $count++ }
+    }
+    return $count
+}
+$keyImage = Paw-Snapshot (Read-Field (Read-Field $frameRig 'rightPaw') 'Model')
+$mouseImage = Paw-Snapshot (Read-Field (Read-Field $frameRig 'mouse') 'Model')
+$frameRig.GetType().GetMethod('SetIdleMove',$members).Invoke($frameRig,@('Scratch', 0.49))
+$frameRig.GetType().GetMethod('Apply',$members).Invoke($frameRig,@([double]0,[double]0,[double]0,[double]1,[double]0))
+$hindPaw = Read-Field (Read-Field $frameRig 'idleMoves') 'paw'
+$paint = $hindPaw.Parent
+$paint.Measure([Windows.Size]::new(512,512))
+$paint.Arrange([Windows.Rect]::new(0,0,512,512))
+$paint.UpdateLayout()
+$null = Snapshot $view
+$hindImage = Snapshot $hindPaw
+# The mouse foreleg runs diagonally. Measure across the palm, perpendicular to its reach.
+$keyWidth = Measure-Width $keyImage 360 391 1 0
+$gripWidth = Measure-Width $mouseImage 93 372 .56 .83
+$hindWidth = Measure-Width $hindImage 406 148 1 0
+$ankleWidth = Measure-Width $hindImage 411 179 1 0
+if ($keyWidth -le 0 -or $gripWidth -lt .8*$keyWidth -or $gripWidth -gt 1.18*$keyWidth -or
+    $hindWidth -lt .8*$keyWidth -or $hindWidth -gt 1.18*$keyWidth -or
+    $ankleWidth -lt .6*$keyWidth -or $ankleWidth -gt $hindWidth) {
+    throw "Disproportionate paws at 512px: keyboard=$keyWidth, mouse=$gripWidth, scratch=$hindWidth, ankle=$ankleWidth."
+}
+"PASS rendered paw widths: keyboard=$keyWidth, mouse=$gripWidth, scratch=$hindWidth, ankle=$ankleWidth."
