@@ -31,7 +31,8 @@ internal sealed class BodyRig
         art = artwork;
         leftPaw = new PawRig(art, false);
         rightPaw = new PawRig(art, true);
-        mouse = new MouseRig(art, rightPaw.Plate);
+        // PawRig side names use screen coordinates. The cat's own right paw is on the left.
+        mouse = new MouseRig(art, leftPaw.Plate);
         BitmapSource idle = art.Frames[Pose.Idle];
         Grid paint = new Grid { Width = idle.PixelWidth, Height = idle.PixelHeight, Background = Brushes.Transparent };
         RenderOptions.SetBitmapScalingMode(paint, BitmapScalingMode.HighQuality);

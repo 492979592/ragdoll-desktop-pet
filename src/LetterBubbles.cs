@@ -154,7 +154,7 @@ internal sealed class LetterBubbles : FrameworkElement
         if (button < 0 || button >= MouseGlyphs.Length) return;
         Advance(now);
         if (clicks.Count == 4) clicks.RemoveAt(0);
-        double mouseY = 386 + mouseSlideY;
+        double mouseY = MouseRig.ClickOrigin.Y + mouseSlideY;
         double below = mouseY;
         // Leave room for the next click on the narrow strip above the mouse.
         for (int i = clicks.Count - 1; i >= 0; i--)
@@ -171,7 +171,7 @@ internal sealed class LetterBubbles : FrameworkElement
             }
             below = y + next;
         }
-        double mouseX = Math.Min(button < 3 ? 470 : 462, 450 + mouseSlideX);
+        double mouseX = MouseRig.ClickOrigin.X + mouseSlideX;
         clicks.Add(new Bubble { Glyph = button, Born = now, X = mouseX, Y = mouseY, Drift = (button % 3 - 1) * 7 });
         InvalidateVisual();
     }

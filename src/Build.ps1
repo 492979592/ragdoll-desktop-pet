@@ -28,7 +28,9 @@ try {
     $compiler = Join-Path $framework 'csc.exe'
     $iconPath = Join-Path $scratch 'pet.ico'
     Add-Type -AssemblyName System.Drawing
-    $art = [Drawing.Image]::FromFile((Join-Path $assetFolder 'pet.png'))
+    $iconArt = Join-Path $assetFolder 'icon.png'
+    if (-not [IO.File]::Exists($iconArt)) { $iconArt = Join-Path $assetFolder 'pet.png' }
+    $art = [Drawing.Image]::FromFile($iconArt)
     $iconImage = [Drawing.Bitmap]::new(128,128)
     $graphics = [Drawing.Graphics]::FromImage($iconImage)
     $payload = [IO.MemoryStream]::new()

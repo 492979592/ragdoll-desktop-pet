@@ -10,6 +10,10 @@ using System.Windows.Media.Media3D;
 internal sealed class MouseRig
 {
     private const int Size = 512, Cols = 18, Rows = 17;
+    // Layout in artwork pixels. The source shows a left-handed grip; reflect only
+    // its sprite about the cat's chest and place the mouse in front of the tail.
+    private const double ChestCenterX = 276, OutwardReach = 22, DeskDepth = 26;
+    internal static readonly Point ClickOrigin = new Point(2 * ChestCenterX - 450 - OutwardReach, 386 + DeskDepth);
     private readonly Int32Rect gripBounds = new Int32Rect(305,280,194,174);
     private readonly Int32Rect freeBounds = new Int32Rect(407,378,88,77);
     private readonly Dictionary<BitmapSource,BitmapSource> clear = new Dictionary<BitmapSource,BitmapSource>();
@@ -23,7 +27,7 @@ internal sealed class MouseRig
     private double offsetX, offsetY;
     internal readonly GeometryModel3D Model = new GeometryModel3D();
 
-    internal MouseRig(Artwork art, BitmapSource bareChest)
+    internal MouseRig(Artwork art, BitmapSource rightForelegRemoved)
     {
         BitmapSource idle = art.Frames[Pose.Idle];
         byte[] loose = Pixels(idle);
@@ -34,8 +38,7 @@ internal sealed class MouseRig
         free = Material(freeBounds.Width,freeBounds.Height,freeSprite);
 
         byte[] original = Pixels(art.Frames[Pose.Mouse]);
-        byte[] behind = Pixels(ClearMouse(bareChest));
-        byte[] basePixels = (byte[])original.Clone();
+        byte[] behind = Pixels(ClearMouse(idle));
         byte[] gripSprite = new byte[gripBounds.Width * gripBounds.Height * 4];
         // At the shoulder follow the join under the ruff. At the keyboard follow the bottom
         // edge of the forearm so that the keys beneath it can be revealed as the hand moves.
@@ -66,13 +69,11 @@ internal sealed class MouseRig
             // just above the sloping forearm. Leave those hairs on the torso instead of the wrist.
             double pigment=clip;
             if (x>425 && y<379) pigment*=Smooth((y-(338+(x-410)*.64)+.8)/2);
-            for (int c=0;c<4;c++)
-            {
-                gripSprite[d+c]=(byte)Math.Round(original[s+c]*pigment);
-                basePixels[s+c]=(byte)Math.Round(original[s+c]*(1-clip)+behind[s+c]*clip);
-            }
+            for (int c=0;c<4;c++) gripSprite[d+c]=(byte)Math.Round(original[s+c]*pigment);
         }
-        gripPlates[Pose.Mouse]=Bitmap(Size,Size,basePixels);
+        BitmapSource gripPlate=ClearMouse(rightForelegRemoved);
+        byte[] basePixels=Pixels(gripPlate);
+        gripPlates[Pose.Mouse]=gripPlate;
         gripPlates[Pose.Blink]=WithPettingFace(basePixels,art.Frames[Pose.Blink]);
         gripPlates[Pose.Pet]=WithPettingFace(basePixels,art.Frames[Pose.Pet]);
         held=Material(gripBounds.Width,gripBounds.Height,gripSprite);
@@ -82,7 +83,7 @@ internal sealed class MouseRig
         for (int col=0;col<=Cols;col++)
         {
             int i=row*(Cols+1)+col;
-            uv.Add(grid[i]=new Point((double)col/Cols,(double)row/Rows));
+            uv.Add(grid[i]=new Point(1.0-(double)col/Cols,(double)row/Rows));
             if (row==Rows || col==Cols) continue;
             int below=i+Cols+1;
             triangles.Add(i);triangles.Add(below);triangles.Add(i+1);
@@ -178,8 +179,9 @@ internal sealed class MouseRig
         for(int i=0;i<verts.Length;i++)
         {
             double x=b.X+grid[i].X*b.Width, y=b.Y+grid[i].Y*b.Height;
-            Point pose=gripping?bodyDeform(new Point(x/Size,y/Size)):new Point(x/Size,y/Size);
             double w=gripping?Smooth(((x-344)*.84+(y-308)*.59)/82):1;
+            Point desk=new Point((2*ChestCenterX-x-OutwardReach*w)/Size,(y+DeskDepth*w)/Size);
+            Point pose=gripping?bodyDeform(desk):desk;
             verts[i]=new Point3D(pose.X-.5+offsetX*w/Size,.5-pose.Y-offsetY*w/Size,.0006);
         }
         Point3DCollection positions=new Point3DCollection(verts);positions.Freeze();mesh.Positions=positions;

@@ -20,7 +20,7 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("布偶猫桌宠")]
 [assembly: AssemblyDescription("会陪你打字、会在摸头时眯眼的布偶猫")]
 [assembly: AssemblyProduct("布偶猫桌宠")]
-[assembly: AssemblyVersion("1.9.1.0")]
+[assembly: AssemblyVersion("1.9.2.0")]
 
 internal static class Program
 {
@@ -130,6 +130,9 @@ internal sealed class PetWindow : Window
     private long lastBodyAt = -1;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly DispatcherTimer timer = new DispatcherTimer();
+    private readonly DispatcherTimer recoveryTimer = new DispatcherTimer(DispatcherPriority.Normal);
+    private int lastFrameTick;
+    private IntPtr sessionWindow;
     private readonly ContextMenu menu = new ContextMenu();
     private readonly List<MenuItem> sizes = new List<MenuItem>();
     private readonly IntPtr inputBuffer = Marshal.AllocHGlobal(128);
@@ -209,10 +212,13 @@ internal sealed class PetWindow : Window
 
         timer.Interval = TimeSpan.FromMilliseconds(32);
         timer.Tick += UpdatePose;
-        Loaded += delegate { ClampToMonitor(); timer.Start(); };
+        recoveryTimer.Interval = TimeSpan.FromMilliseconds(300);
+        recoveryTimer.Tick += RecoverWindow;
+        Loaded += delegate { ClampToMonitor(); lastFrameTick = Environment.TickCount; timer.Start(); };
         Closed += delegate
         {
             bubbleGeneration++;
+            recoveryTimer.Stop();
             timer.Stop();
             if (source != null) source.RemoveHook(OnMessage);
             Marshal.FreeHGlobal(inputBuffer);
@@ -237,10 +243,63 @@ internal sealed class PetWindow : Window
         };
         if (!Native.RegisterRawInputDevices(devices, (uint)devices.Length, (uint)Marshal.SizeOf(typeof(Native.RawDevice))))
             throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (Native.WTSRegisterSessionNotification(source.Handle, 0)) sessionWindow = source.Handle;
+    }
+
+    private void QueueRecovery()
+    {
+        if (IsLoaded && !Dispatcher.HasShutdownStarted && !recoveryTimer.IsEnabled) recoveryTimer.Start();
+    }
+
+    private void RecoverWindow(object sender, EventArgs args)
+    {
+        recoveryTimer.Stop();
+        var app = Application.Current;
+        if (app == null || app.MainWindow != this || !IsLoaded || Dispatcher.HasShutdownStarted) return;
+        Native.Rect bounds;
+        bool haveBounds = Native.GetWindowRect(source.Handle, out bounds);
+        PetWindow next = null;
+        try
+        {
+            // A new HWND also supplies a fresh WPF composition target, scene, timer and raw-input sink.
+            next = new PetWindow(artwork) {
+                Left = Left, Top = Top, Width = Width, Height = Height,
+                Topmost = Topmost, Opacity = Opacity, IsHitTestVisible = IsHitTestVisible
+            };
+            next.bubbleOption.IsChecked = bubbleOption.IsChecked;
+            next.mouseBubbleOption.IsChecked = mouseBubbleOption.IsChecked;
+            for (int i = 0; i < sizes.Count; i++) next.sizes[i].IsChecked = sizes[i].IsChecked;
+            next.Show();
+            if (haveBounds)
+                Native.SetWindowPos(next.source.Handle, IntPtr.Zero, bounds.Left, bounds.Top,
+                    bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, 0x14); // no activation or z-order change
+            next.ClampToMonitor();
+        }
+        catch (ExternalException)
+        {
+            // The input desktop or display device can still be unavailable early in resume.
+            if (next != null) next.Close();
+            recoveryTimer.Interval = TimeSpan.FromSeconds(3);
+            QueueRecovery();
+            return;
+        }
+        app.MainWindow = next;
+        menu.IsOpen = false;
+        Close();
     }
 
     private IntPtr OnMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        long reason = wParam.ToInt64();
+        if (message == 0x0218 && (reason == 6 || reason == 7 || reason == 18)) // WM_POWERBROADCAST: critical, resume, automatic
+            QueueRecovery();
+        if (message == 0x02B1 && (reason == 1 || reason == 3 || reason == 8)) // current session: console/remote connect or unlock
+            QueueRecovery();
+        if (message == 0x0002 && sessionWindow != IntPtr.Zero) // WM_DESTROY
+        {
+            Native.WTSUnRegisterSessionNotification(sessionWindow);
+            sessionWindow = IntPtr.Zero;
+        }
         if (message == 0x007E) Dispatcher.BeginInvoke(new Action(ClampToMonitor)); // WM_DISPLAYCHANGE
         if (message != 0x00FF) return IntPtr.Zero;
         uint size = 128;
@@ -348,6 +407,16 @@ internal sealed class PetWindow : Window
 
     private void UpdatePose(object sender, EventArgs args)
     {
+        int frameTick = Environment.TickCount;
+        // A dispatcher gap also catches standby configurations that skip the power broadcast.
+        bool longGap = unchecked((uint)(frameTick - lastFrameTick)) > 15000;
+        lastFrameTick = frameTick;
+        if (longGap || source == null || source.IsDisposed || source.CompositionTarget == null)
+        {
+            QueueRecovery();
+            return;
+        }
+        if (recoveryTimer.IsEnabled) return;
         long now = clock.ElapsedMilliseconds;
         Native.PixelPoint cursor;
         bool head = false;
@@ -608,6 +677,8 @@ internal sealed class PetWindow : Window
 
 internal static class Native
 {
+    [DllImport("wtsapi32.dll")] internal static extern bool WTSRegisterSessionNotification(IntPtr window, uint flags);
+    [DllImport("wtsapi32.dll")] internal static extern bool WTSUnRegisterSessionNotification(IntPtr window);
     [DllImport("user32.dll")] internal static extern short GetKeyState(int key);
     [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
     [StructLayout(LayoutKind.Sequential)] internal struct LastInput { internal uint Size, Tick; }
