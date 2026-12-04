@@ -20,7 +20,7 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("布偶猫桌宠")]
 [assembly: AssemblyDescription("会陪你打字、会在摸头时眯眼的布偶猫")]
 [assembly: AssemblyProduct("布偶猫桌宠")]
-[assembly: AssemblyVersion("1.9.2.0")]
+[assembly: AssemblyVersion("1.9.3.0")]
 
 internal static class Program
 {
@@ -469,7 +469,7 @@ internal sealed class PetWindow : Window
         double interval = Math.Max(15, Math.Min(65, gap));
         padX = Math.Max(-10, Math.Min(10, padX + dx * .014));
         padY = Math.Max(-7, Math.Min(7, padY + dy * .014));
-        motionGoalX = padX + 9 * Math.Tanh(32 * dx / (interval * 14));
+        motionGoalX = MouseRig.LimitSlideX(padX + 9 * Math.Tanh(32 * dx / (interval * 14)));
         motionGoalY = padY + 6 * Math.Tanh(32 * dy / (interval * 12));
         lastActivityAt = mouseAt = now;
     }

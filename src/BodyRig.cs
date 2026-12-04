@@ -23,6 +23,7 @@ internal sealed class BodyRig
     private readonly Point[] projected = new Point[(Columns + 1) * (Rows + 1)];
     private readonly Point3D[] vertices = new Point3D[(Columns + 1) * (Rows + 1)];
     private double shoulderX, shoulderY, slide, lift, cosineDelta, sine, sleepDepth;
+    private double tailBend, tailTipBend;
     internal readonly Viewport3D View = new Viewport3D { ClipToBounds = true, IsHitTestVisible = false };
     internal Pose CurrentPose { get; private set; }
 
@@ -147,6 +148,12 @@ internal sealed class BodyRig
     internal void Apply(double lookX, double lookY, double pet, double seconds, double sleepDepth = 0)
     {
         double breath = Math.Sin(seconds * 1.8);
+        // The tip trails the middle of the plume. Crossfade to a slower, smaller
+        // sleeping motion so falling asleep never jumps to another point in the swing.
+        double phase = seconds * 1.43 + .37 * Math.Sin(seconds * .54);
+        double amplitude = (1 - sleepDepth) * (.86 + .14 * Math.Sin(seconds * .71));
+        tailBend = amplitude * Math.Sin(phase) + sleepDepth * .14 * Math.Sin(seconds * .84);
+        tailTipBend = amplitude * Math.Sin(phase - .72) + sleepDepth * .14 * Math.Sin(seconds * .84 - .72);
         double peek = Math.Sin(seconds * .80) * Math.Sin(seconds * .41);
         double nuzzle = pet * Math.Sin(seconds * 3.0);
         double turn = lookX * .082 + .006 * peek + .014 * nuzzle;
@@ -169,7 +176,7 @@ internal sealed class BodyRig
         sine = Math.Sin(turn);
         for (int i = 0; i < neutral.Length; i++)
         {
-            Point d = Deform(neutral[i]);
+            Point d = Deform(neutral[i]) + TailOffset(neutral[i]);
             projected[i] = d;
             vertices[i] = new Point3D(d.X - .5, (.5 - d.Y) / art.Aspect, 0);
         }
@@ -187,11 +194,26 @@ internal sealed class BodyRig
         return t * t * (3 - 2 * t);
     }
 
+    private Vector TailOffset(Point p)
+    {
+        // The plume curls from the left flank toward the lower-left corner. Pin
+        // the nearest mesh column left of the keyboard before its top edge.
+        double innerEdge = .30 - .10 * Ramp(.61, .70, p.Y);
+        if (p.X >= innerEdge || p.Y <= .49 || p.Y >= .97) return new Vector();
+        double mask = Ramp(.49, .58, p.Y) * (1 - Ramp(.88, .97, p.Y)) * (1 - Ramp(.085, innerEdge, p.X));
+        double reach = Ramp(0, .38, (.27 - p.X) * .71 + (p.Y - .53) * .76);
+        double bend = mask * reach * (tailBend + reach * (tailTipBend - tailBend));
+        // Bend about the flank. Near the transparent left margin most travel
+        // is vertical, keeping the outer hairs inside the window.
+        return new Vector((p.Y - .57) * .15 * Ramp(0, .14, p.X) * bend,
+                          (.275 - p.X) * .16 * bend);
+    }
+
     private Point Deform(Point p)
     {
         double u = p.X, v = p.Y;
         if (v >= .64) return p;
-        // Tail, haunches and forepaws stay seated. The long bib stretches between shoulder and jaw.
+        // This torso deformation also drives the arm meshes. Tail motion is applied only to the body texture.
         double tip = 1 - Ramp(.255, .60, v);
         double shoulder = 1 - Ramp(.35, .635, v);
         double outline = Ramp(.035, .22, u) * (1 - Ramp(.865, .985, u));

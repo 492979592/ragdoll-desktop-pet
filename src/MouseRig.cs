@@ -12,7 +12,7 @@ internal sealed class MouseRig
     private const int Size = 512, Cols = 18, Rows = 17;
     // Layout in artwork pixels. The source shows a left-handed grip; reflect only
     // its sprite about the cat's chest and place the mouse in front of the tail.
-    private const double ChestCenterX = 276, OutwardReach = 22, DeskDepth = 26;
+    private const double ChestCenterX = 276, OutwardReach = 46, DeskDepth = 26;
     internal static readonly Point ClickOrigin = new Point(2 * ChestCenterX - 450 - OutwardReach, 386 + DeskDepth);
     private readonly Int32Rect gripBounds = new Int32Rect(305,280,194,174);
     private readonly Int32Rect freeBounds = new Int32Rect(407,378,88,77);
@@ -158,10 +158,16 @@ internal sealed class MouseRig
         return grip?gripPlate:ClearMouse(ordinary);
     }
 
+    // The case slides between the canvas edge and the keyboard's front-left corner.
+    internal static double LimitSlideX(double x)
+    {
+        return Math.Max(-14,Math.Min(14,x));
+    }
+
     internal void SetOffset(double x,double y)
     {
         // The hand and mouse remain inside the original transparent 512x512 window at all extremes.
-        x=Math.Max(-19,Math.Min(19,x));y=Math.Max(-13,Math.Min(13,y));
+        x=LimitSlideX(x);y=Math.Max(-13,Math.Min(13,y));
         if(Math.Abs(offsetX-x)<.025 && Math.Abs(offsetY-y)<.025)return;
         offsetX=x;offsetY=y;dirty=true;
     }
