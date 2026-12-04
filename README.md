@@ -2,7 +2,7 @@
 
 一只坐在键盘前陪你打字的 Windows 桌宠。光标移到附近，它会抬眼看你。摸摸猫头，它会眯起眼，右爪还搭在画面左侧的小鼠标上。
 
-[下载 Windows x64 版（ZIP）](https://github.com/492979592/ragdoll-desktop-pet/releases/download/v1.9.4/Ragdoll-Desktop-Pet-1.9.4-Windows-x64.zip)
+[下载 Windows x64 版（ZIP）](https://github.com/492979592/ragdoll-desktop-pet/releases/download/v1.9.5/Ragdoll-Desktop-Pet-1.9.5-Windows-x64.zip)
 
 ![布偶猫跟随鼠标、被摸头、打字和睡觉的动作预览](docs/preview.gif)
 

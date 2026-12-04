@@ -135,8 +135,9 @@ internal sealed class BodyRig
         if (CurrentPose == Pose.Right) rightPaw.SetStrike(keyX,keyY,pressure);
         if (CurrentPose == Pose.TypingWithMouse)
         {
-            // Reach across the board with the edge of the paw on the farthest keys.
-            rightPaw.SetStrike(Math.Max(185, keyX), keyY, pressure);
+            // Let the inside toes reach across the board while the wrist stays closer to the chest.
+            double inward = Math.Max(0, 305 - keyX) * .2;
+            rightPaw.SetStrike(Math.Max(200, keyX + inward), keyY, pressure);
         }
     }
 
@@ -207,12 +208,15 @@ internal sealed class BodyRig
         // the nearest mesh column left of the keyboard before its top edge.
         double innerEdge = .30 - .10 * Ramp(.61, .70, p.Y);
         if (p.X >= innerEdge || p.Y <= .49 || p.Y >= .97) return new Vector();
+        // Tuck the outer plume slightly back from the mouse. Pin the column beside the keyboard.
+        double curl = Ramp(.53, .87, p.Y) * (1 - Ramp(.13, .20, p.X));
+        Vector tuck = new Vector(-.035 * Ramp(0, .10, p.X) * curl, -.062 * curl);
         double mask = Ramp(.49, .58, p.Y) * (1 - Ramp(.88, .97, p.Y)) * (1 - Ramp(.085, innerEdge, p.X));
         double reach = Ramp(0, .38, (.27 - p.X) * .71 + (p.Y - .53) * .76);
         double bend = mask * reach * (tailBend + reach * (tailTipBend - tailBend));
         // Bend about the flank. Near the transparent left margin most travel
         // is vertical, keeping the outer hairs inside the window.
-        return new Vector((p.Y - .57) * .15 * Ramp(0, .14, p.X) * bend,
+        return tuck + new Vector((p.Y - .57) * .15 * Ramp(0, .14, p.X) * bend,
                           (.275 - p.X) * .16 * bend);
     }
 

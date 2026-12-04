@@ -13,13 +13,24 @@ function Read-Pixels($image, [Windows.Int32Rect]$region) {
 # This strip includes the front-left corner of the painted keyboard and a few
 # pixels of the gap beside it. At this height only the mouse casing can enter.
 $corner = [Windows.Int32Rect]::new(110,445,35,16)
+# The closer mouse runs alongside the slanted edge as well as the front corner.
+# Rows around 405 are where the lower casing comes nearest to the keyboard.
+$side = [Windows.Int32Rect]::new(127,403,6,5)
 foreach ($pose in 'Idle','Mouse','Pet','TypingWithMouse') {
     $left = [RagdollPreview]::MouseFrame($pose,-100,0,512)
     $reference = [Convert]::ToBase64String((Read-Pixels $left $corner))
+    $sideReference = Read-Pixels $left $side
     foreach ($y in -100,0,100) {
         $right = [RagdollPreview]::MouseFrame($pose,100,$y,512)
         if ([Convert]::ToBase64String((Read-Pixels $right $corner)) -cne $reference) {
             throw "Mouse crossed into the keyboard margin in $pose at vertical offset $y."
+        }
+        $sidePixels = Read-Pixels $right $side
+        for ($i = 0; $i -lt $sidePixels.Length; $i++) {
+            # The viewport can round translucent color channels by one level.
+            if ([Math]::Abs([int]$sidePixels[$i] - $sideReference[$i]) -gt 2) {
+                throw "Mouse crossed into the slanted keyboard edge in $pose at vertical offset $y."
+            }
         }
     }
 }

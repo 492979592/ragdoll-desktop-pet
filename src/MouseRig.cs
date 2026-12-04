@@ -10,10 +10,9 @@ using System.Windows.Media.Media3D;
 internal sealed class MouseRig
 {
     private const int Size = 512, Cols = 18, Rows = 17;
-    // Layout in artwork pixels. The source shows a left-handed grip; reflect only
-    // its sprite about the cat's chest and place the mouse in front of the tail.
-    private const double ChestCenterX = 276, OutwardReach = 46, DeskDepth = 26;
-    internal static readonly Point ClickOrigin = new Point(2 * ChestCenterX - 450 - OutwardReach, 386 + DeskDepth);
+    // Fit the mouse beside the back corner of the keyboard, within reach of the resting shoulder.
+    private const double ChestCenterX = 276, MouseX = 87, MouseY = 385, MouseScale = .82;
+    internal static readonly Point ClickOrigin = PlaceOnDesk(450, 386, 1);
     private readonly Int32Rect gripBounds = new Int32Rect(305,280,194,174);
     private readonly Int32Rect freeBounds = new Int32Rect(407,378,88,77);
     private readonly Dictionary<BitmapSource,BitmapSource> clear = new Dictionary<BitmapSource,BitmapSource>();
@@ -162,13 +161,18 @@ internal sealed class MouseRig
     // The case slides between the canvas edge and the keyboard's front-left corner.
     internal static double LimitSlideX(double x)
     {
-        return Math.Max(-14,Math.Min(14,x));
+        return Math.Max(-10,Math.Min(10,x));
+    }
+
+    internal static double LimitSlideY(double y)
+    {
+        return Math.Max(-9,Math.Min(9,y));
     }
 
     internal void SetOffset(double x,double y)
     {
         // The hand and mouse remain inside the original transparent 512x512 window at all extremes.
-        x=LimitSlideX(x);y=Math.Max(-13,Math.Min(13,y));
+        x=LimitSlideX(x);y=LimitSlideY(y);
         if(Math.Abs(offsetX-x)<.025 && Math.Abs(offsetY-y)<.025)return;
         offsetX=x;offsetY=y;dirty=true;
     }
@@ -176,6 +180,14 @@ internal sealed class MouseRig
     private static double Smooth(double v)
     {
         v=Math.Max(0,Math.Min(1,v));return v*v*(3-2*v);
+    }
+
+    private static Point PlaceOnDesk(double x, double y, double reach)
+    {
+        double shoulderX = 2 * ChestCenterX - x;
+        double mouseX = MouseX + (450 - x) * MouseScale;
+        double mouseY = MouseY + (y - 400) * MouseScale;
+        return new Point(shoulderX + (mouseX - shoulderX) * reach, y + (mouseY - y) * reach);
     }
 
     internal void Apply(Func<Point,Point> bodyDeform)
@@ -187,7 +199,8 @@ internal sealed class MouseRig
         {
             double x=b.X+grid[i].X*b.Width, y=b.Y+grid[i].Y*b.Height;
             double w=gripping?Smooth(((x-344)*.84+(y-308)*.59)/82):1;
-            Point desk=new Point((2*ChestCenterX-x-OutwardReach*w)/Size,(y+DeskDepth*w)/Size);
+            Point point = PlaceOnDesk(x, y, w);
+            Point desk = new Point(point.X / Size, point.Y / Size);
             Point pose=gripping?bodyDeform(desk):desk;
             verts[i]=new Point3D(pose.X-.5+offsetX*w/Size,.5-pose.Y-offsetY*w/Size,.0006);
         }

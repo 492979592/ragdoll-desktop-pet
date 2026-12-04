@@ -20,7 +20,7 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("布偶猫桌宠")]
 [assembly: AssemblyDescription("会陪你打字、会在摸头时眯眼的布偶猫")]
 [assembly: AssemblyProduct("布偶猫桌宠")]
-[assembly: AssemblyVersion("1.9.4.0")]
+[assembly: AssemblyVersion("1.9.5.0")]
 
 internal static class Program
 {
@@ -476,7 +476,7 @@ internal sealed class PetWindow : Window
             double step = Math.Max(Math.Abs(pendingMouseX), Math.Abs(pendingMouseY));
             double scale = Math.Min(.11, .36 * Math.Max(1, Math.Min(50, dt)) / step);
             drawnMouseX = MouseRig.LimitSlideX(drawnMouseX + pendingMouseX * scale);
-            drawnMouseY = Math.Max(-13, Math.Min(13, drawnMouseY + pendingMouseY * scale));
+            drawnMouseY = MouseRig.LimitSlideY(drawnMouseY + pendingMouseY * scale);
             rig.SetMouseOffset(drawnMouseX, drawnMouseY);
             bubbles.SetMouseOrigin(drawnMouseX, drawnMouseY);
         }
